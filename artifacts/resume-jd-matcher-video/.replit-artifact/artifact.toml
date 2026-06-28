@@ -1,0 +1,18 @@
+kind = "video"
+previewPath = "/resume-jd-matcher-video"
+title = "Resume-JD Matcher — Video"
+version = "1.0.0"
+id = "artifacts/resume-jd-matcher-video"
+router = "path"
+
+[[services]]
+name = "video"
+paths = [ "/resume-jd-matcher-video" ]
+localPort = 18735
+
+[services.development]
+run = "pnpm --filter @workspace/resume-jd-matcher-video run dev"
+
+[services.env]
+PORT = "18735"
+BASE_PATH = "/resume-jd-matcher-video"
