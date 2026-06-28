@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import type { AnalyzerContext } from "./App";
 
 interface Message {
   role: "user" | "assistant";
@@ -7,6 +8,26 @@ interface Message {
 
 const WELCOME =
   "Hello! I am your ATS Resume Builder. I will help you create a polished, keyword-optimized resume that gets past applicant tracking systems.\n\nTo get started, tell me: what role are you applying for, and do you have a job description you would like to target?";
+
+function buildContextMessage(ctx: AnalyzerContext): string {
+  const lines: string[] = [
+    `My current ATS match score is ${ctx.score}%. I need to get it above 80%.`,
+    "",
+    "=== JOB DESCRIPTION ===",
+    ctx.jd.slice(0, 1500),
+    "",
+    "=== MY CURRENT RESUME ===",
+    ctx.resume.slice(0, 1500),
+  ];
+  if (ctx.missing.length > 0) {
+    lines.push("", `=== MISSING KEYWORDS (${ctx.missing.length}) ===`, ctx.missing.join(", "));
+  }
+  lines.push(
+    "",
+    "Please analyze my resume against this job description. Identify the most important missing keywords and suggest specific rewrites to get my ATS score above 80%. Then generate an improved version of my resume."
+  );
+  return lines.join("\n");
+}
 
 function extractResume(text: string): { before: string; resume: string; after: string } | null {
   const start = text.indexOf("---RESUME_START---");
@@ -22,7 +43,6 @@ function extractResume(text: string): { before: string; resume: string; after: s
 function downloadPDF(resumeText: string) {
   const printWindow = window.open("", "_blank");
   if (!printWindow) return;
-
   const html = `<!DOCTYPE html>
 <html>
 <head>
@@ -30,30 +50,24 @@ function downloadPDF(resumeText: string) {
   <title>Resume</title>
   <style>
     @page { margin: 18mm 20mm; }
-    body {
-      font-family: Arial, Helvetica, sans-serif;
-      font-size: 11pt;
-      line-height: 1.5;
-      color: #111;
-      max-width: 750px;
-      margin: 0 auto;
-      white-space: pre-wrap;
-    }
+    body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; line-height: 1.5; color: #111; max-width: 750px; margin: 0 auto; white-space: pre-wrap; }
   </style>
 </head>
 <body>${resumeText.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</body>
 </html>`;
-
   printWindow.document.write(html);
   printWindow.document.close();
   printWindow.focus();
-  setTimeout(() => {
-    printWindow.print();
-    printWindow.close();
-  }, 400);
+  setTimeout(() => { printWindow.print(); printWindow.close(); }, 400);
 }
 
-export default function ResumeChatbot({ onClose }: { onClose: () => void }) {
+export default function ResumeChatbot({
+  onClose,
+  initialContext,
+}: {
+  onClose: () => void;
+  initialContext: AnalyzerContext | null;
+}) {
   const [messages, setMessages] = useState<Message[]>([
     { role: "assistant", content: WELCOME },
   ]);
@@ -62,23 +76,33 @@ export default function ResumeChatbot({ onClose }: { onClose: () => void }) {
   const [generatedResume, setGeneratedResume] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const sentContextRef = useRef(false);
+
+  // Auto-send context message when opened from analyzer
+  useEffect(() => {
+    if (initialContext && !sentContextRef.current) {
+      sentContextRef.current = true;
+      const contextMsg = buildContextMessage(initialContext);
+      // Small delay so the welcome message renders first
+      setTimeout(() => {
+        sendMessageText(contextMsg, [{ role: "assistant", content: WELCOME }]);
+      }, 300);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialContext]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
 
-  const sendMessage = useCallback(async () => {
-    const text = input.trim();
-    if (!text || loading) return;
-
-    const newMessages: Message[] = [...messages, { role: "user", content: text }];
+  const sendMessageText = useCallback(async (text: string, currentMessages: Message[]) => {
+    const newMessages: Message[] = [...currentMessages, { role: "user", content: text }];
     setMessages(newMessages);
     setInput("");
     setLoading(true);
 
     let assistantContent = "";
-    const placeholder: Message = { role: "assistant", content: "" };
-    setMessages([...newMessages, placeholder]);
+    setMessages([...newMessages, { role: "assistant", content: "" }]);
 
     try {
       const response = await fetch("/api/resume-chat", {
@@ -89,11 +113,13 @@ export default function ResumeChatbot({ onClose }: { onClose: () => void }) {
         }),
       });
 
-      if (!response.ok) throw new Error("Request failed");
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({ error: "Request failed" }));
+        throw new Error(errData.error || "Request failed");
+      }
 
       const reader = response.body?.getReader();
       const decoder = new TextDecoder();
-
       if (!reader) throw new Error("No response body");
 
       while (true) {
@@ -109,42 +135,42 @@ export default function ResumeChatbot({ onClose }: { onClose: () => void }) {
               const parsed = JSON.parse(data);
               if (parsed.content) {
                 assistantContent += parsed.content;
-                setMessages([
-                  ...newMessages,
-                  { role: "assistant", content: assistantContent },
-                ]);
+                setMessages([...newMessages, { role: "assistant", content: assistantContent }]);
               }
-            } catch {}
+              if (parsed.error) throw new Error(parsed.error);
+            } catch (parseErr) {
+              if (parseErr instanceof SyntaxError) continue;
+              throw parseErr;
+            }
           }
         }
       }
 
-      // Check if the response contains a resume
       const extracted = extractResume(assistantContent);
-      if (extracted) {
-        setGeneratedResume(extracted.resume);
-      }
+      if (extracted) setGeneratedResume(extracted.resume);
     } catch (err) {
-      setMessages([
-        ...newMessages,
-        { role: "assistant", content: "Sorry, something went wrong. Please try again." },
-      ]);
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      setMessages([...newMessages, { role: "assistant", content: `⚠️ ${msg}\n\nPlease try again.` }]);
     } finally {
       setLoading(false);
       setTimeout(() => inputRef.current?.focus(), 100);
     }
-  }, [input, messages, loading]);
+  }, []);
+
+  const sendMessage = useCallback(() => {
+    const text = input.trim();
+    if (!text || loading) return;
+    sendMessageText(text, messages);
+  }, [input, messages, loading, sendMessageText]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage();
-    }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
   };
 
   const renderMessage = (msg: Message, i: number) => {
     const extracted = extractResume(msg.content);
     const isUser = msg.role === "user";
+    const isContextMsg = isUser && msg.content.startsWith("My current ATS match score");
 
     return (
       <div
@@ -155,66 +181,80 @@ export default function ResumeChatbot({ onClose }: { onClose: () => void }) {
           marginBottom: 12,
         }}
       >
-        <div
-          style={{
-            maxWidth: "85%",
-            padding: "10px 14px",
-            borderRadius: isUser ? "16px 16px 4px 16px" : "16px 16px 16px 4px",
-            background: isUser ? "#2563eb" : "#f1f5f9",
-            color: isUser ? "#ffffff" : "#1e293b",
-            fontSize: 14,
-            lineHeight: 1.6,
-            whiteSpace: "pre-wrap",
-            wordBreak: "break-word",
-          }}
-        >
-          {extracted ? (
-            <>
-              {extracted.before && <p style={{ margin: "0 0 8px" }}>{extracted.before}</p>}
-              <div
-                style={{
-                  background: "#ffffff",
-                  border: "1.5px solid #2563eb",
-                  borderRadius: 8,
-                  padding: "12px 14px",
-                  fontFamily: "monospace",
-                  fontSize: 12,
-                  color: "#1e293b",
-                  whiteSpace: "pre-wrap",
-                  marginBottom: 10,
-                  maxHeight: 200,
-                  overflowY: "auto",
-                }}
-              >
-                {extracted.resume}
-              </div>
-              <button
-                onClick={() => downloadPDF(extracted.resume)}
-                style={{
-                  background: "#16a34a",
-                  color: "#fff",
-                  border: "none",
-                  borderRadius: 7,
-                  padding: "7px 16px",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  marginBottom: extracted.after ? 10 : 0,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                }}
-              >
-                Download as PDF
-              </button>
-              {extracted.after && <p style={{ margin: "8px 0 0" }}>{extracted.after}</p>}
-            </>
-          ) : (
-            msg.content || (loading && i === messages.length - 1 ? (
-              <span style={{ opacity: 0.5 }}>Thinking...</span>
-            ) : "")
-          )}
-        </div>
+        {isContextMsg ? (
+          <div
+            style={{
+              maxWidth: "85%",
+              padding: "8px 12px",
+              borderRadius: 8,
+              background: "#eff6ff",
+              border: "1px solid #bfdbfe",
+              fontSize: 12,
+              color: "#1e40af",
+              fontStyle: "italic",
+            }}
+          >
+            📋 Analyzing your resume against the job description…
+          </div>
+        ) : (
+          <div
+            style={{
+              maxWidth: "85%",
+              padding: "10px 14px",
+              borderRadius: isUser ? "16px 16px 4px 16px" : "16px 16px 16px 4px",
+              background: isUser ? "#2563eb" : "#f1f5f9",
+              color: isUser ? "#ffffff" : "#1e293b",
+              fontSize: 14,
+              lineHeight: 1.6,
+              whiteSpace: "pre-wrap",
+              wordBreak: "break-word",
+            }}
+          >
+            {extracted ? (
+              <>
+                {extracted.before && <p style={{ margin: "0 0 8px" }}>{extracted.before}</p>}
+                <div
+                  style={{
+                    background: "#ffffff",
+                    border: "1.5px solid #2563eb",
+                    borderRadius: 8,
+                    padding: "12px 14px",
+                    fontFamily: "monospace",
+                    fontSize: 12,
+                    color: "#1e293b",
+                    whiteSpace: "pre-wrap",
+                    marginBottom: 10,
+                    maxHeight: 200,
+                    overflowY: "auto",
+                  }}
+                >
+                  {extracted.resume}
+                </div>
+                <button
+                  onClick={() => downloadPDF(extracted.resume)}
+                  style={{
+                    background: "#16a34a",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: 7,
+                    padding: "7px 16px",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    marginBottom: extracted.after ? 10 : 0,
+                  }}
+                >
+                  Download as PDF
+                </button>
+                {extracted.after && <p style={{ margin: "8px 0 0" }}>{extracted.after}</p>}
+              </>
+            ) : (
+              msg.content || (loading && i === messages.length - 1 ? (
+                <span style={{ opacity: 0.5 }}>Thinking…</span>
+              ) : "")
+            )}
+          </div>
+        )}
       </div>
     );
   };
@@ -225,9 +265,9 @@ export default function ResumeChatbot({ onClose }: { onClose: () => void }) {
         position: "fixed",
         bottom: 24,
         right: 24,
-        width: 380,
+        width: 400,
         maxWidth: "calc(100vw - 32px)",
-        height: 560,
+        height: 580,
         maxHeight: "calc(100vh - 48px)",
         background: "#ffffff",
         borderRadius: 16,
@@ -251,11 +291,11 @@ export default function ResumeChatbot({ onClose }: { onClose: () => void }) {
         }}
       >
         <div>
-          <div style={{ color: "#fff", fontWeight: 700, fontSize: 15 }}>
-            ATS Resume Builder
-          </div>
+          <div style={{ color: "#fff", fontWeight: 700, fontSize: 15 }}>ATS Resume Builder</div>
           <div style={{ color: "rgba(255,255,255,0.75)", fontSize: 12, marginTop: 2 }}>
-            Build and download your resume as PDF
+            {initialContext
+              ? `Current score: ${initialContext.score}% → Target: 80%+`
+              : "Build and download your resume as PDF"}
           </div>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -287,7 +327,7 @@ export default function ResumeChatbot({ onClose }: { onClose: () => void }) {
               width: 28,
               height: 28,
               cursor: "pointer",
-              fontSize: 16,
+              fontSize: 18,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -309,6 +349,24 @@ export default function ResumeChatbot({ onClose }: { onClose: () => void }) {
         }}
       >
         {messages.map((msg, i) => renderMessage(msg, i))}
+        {loading && messages[messages.length - 1]?.content === "" && (
+          <div style={{ display: "flex", justifyContent: "flex-start", marginBottom: 12 }}>
+            <div style={{ background: "#f1f5f9", borderRadius: "16px 16px 16px 4px", padding: "12px 16px" }}>
+              <span style={{ display: "inline-flex", gap: 4 }}>
+                {[0, 1, 2].map((n) => (
+                  <span
+                    key={n}
+                    style={{
+                      width: 7, height: 7, borderRadius: "50%", background: "#94a3b8",
+                      display: "inline-block",
+                      animation: `bounce 1.2s ease-in-out ${n * 0.2}s infinite`,
+                    }}
+                  />
+                ))}
+              </span>
+            </div>
+          </div>
+        )}
         <div ref={bottomRef} />
       </div>
 
@@ -329,7 +387,7 @@ export default function ResumeChatbot({ onClose }: { onClose: () => void }) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Type a message… (Enter to send)"
+          placeholder="Ask for suggestions, request changes… (Enter to send)"
           rows={2}
           style={{
             flex: 1,
@@ -347,7 +405,6 @@ export default function ResumeChatbot({ onClose }: { onClose: () => void }) {
           onFocus={(e) => (e.target.style.borderColor = "#2563eb")}
           onBlur={(e) => (e.target.style.borderColor = "#cbd5e1")}
           disabled={loading}
-          autoFocus
         />
         <button
           onClick={sendMessage}
@@ -368,6 +425,13 @@ export default function ResumeChatbot({ onClose }: { onClose: () => void }) {
           ↑
         </button>
       </div>
+
+      <style>{`
+        @keyframes bounce {
+          0%, 80%, 100% { transform: translateY(0); }
+          40% { transform: translateY(-6px); }
+        }
+      `}</style>
     </div>
   );
 }

@@ -4,17 +4,30 @@ import LandingPage from "./LandingPage";
 import AnalyzerPage from "./AnalyzerPage";
 import ResumeChatbot from "./ResumeChatbot";
 
+export interface AnalyzerContext {
+  jd: string;
+  resume: string;
+  missing: string[];
+  score: number;
+}
+
 export default function App() {
   const [chatOpen, setChatOpen] = useState(false);
+  const [analyzerContext, setAnalyzerContext] = useState<AnalyzerContext | null>(null);
+
+  const handleAnalyze = (ctx: AnalyzerContext) => {
+    setAnalyzerContext(ctx);
+    setChatOpen(true);
+  };
 
   return (
     <>
       <Routes>
         <Route path="/" element={<LandingPage />} />
-        <Route path="/app" element={<AnalyzerPage />} />
+        <Route path="/app" element={<AnalyzerPage onAnalyze={handleAnalyze} />} />
       </Routes>
 
-      {/* Floating chatbot button — always visible */}
+      {/* Floating chatbot button — visible when chat is closed */}
       {!chatOpen && (
         <button
           onClick={() => setChatOpen(true)}
@@ -51,8 +64,12 @@ export default function App() {
         </button>
       )}
 
-      {/* Chatbot popup */}
-      {chatOpen && <ResumeChatbot onClose={() => setChatOpen(false)} />}
+      {chatOpen && (
+        <ResumeChatbot
+          onClose={() => setChatOpen(false)}
+          initialContext={analyzerContext}
+        />
+      )}
     </>
   );
 }

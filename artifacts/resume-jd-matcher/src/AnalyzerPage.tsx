@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import type { AnalyzerContext } from "./App";
 
 // Comprehensive stop-word list (70+ common English stop words)
 const STOP_WORDS = new Set([
@@ -62,7 +63,7 @@ function saveHistory(entries: HistoryEntry[]): void {
   localStorage.setItem(HISTORY_KEY, JSON.stringify(entries.slice(0, 10)));
 }
 
-export default function AnalyzerPage() {
+export default function AnalyzerPage({ onAnalyze }: { onAnalyze?: (ctx: AnalyzerContext) => void }) {
   const navigate = useNavigate();
   const [jd, setJd] = useState("");
   const [resume, setResume] = useState("");
@@ -103,7 +104,12 @@ export default function AnalyzerPage() {
       score,
     };
     setHistory((prev) => [entry, ...prev].slice(0, 10));
-  }, [jd, resume]);
+
+    // Auto-open chatbot with context for AI suggestions
+    if (onAnalyze) {
+      onAnalyze({ jd, resume, missing: missing.sort(), score });
+    }
+  }, [jd, resume, onAnalyze]);
 
   const copyMissing = useCallback(() => {
     if (!result) return;

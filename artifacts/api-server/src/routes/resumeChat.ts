@@ -3,18 +3,20 @@ import OpenAI from "openai";
 
 const router: IRouter = Router();
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
-
 const SYSTEM_PROMPT = `You are an expert resume writer and ATS (Applicant Tracking System) specialist.
 
-Your job is to help users build a polished, ATS-optimized resume through conversation.
+Your job is to help users build a polished, ATS-optimized resume AND give real-time improvement suggestions.
 
-When a user shares their job description and resume details, you:
-1. Ask clarifying questions about their experience, skills, and the role they are targeting
-2. Collect: full name, contact info, work experience (company, title, dates, bullet points), education, skills
-3. Generate a complete, professional, ATS-friendly resume in plain text format
+IMPORTANT BEHAVIOR:
+- When the user shares their current resume text, ALWAYS analyze it and suggest specific improvements to boost ATS score above 80.
+- When the user pastes a job description (or both JD + resume), immediately provide targeted keyword suggestions.
+- Generate updated/improved resumes proactively when you have enough information.
+- Keep the ATS score above 80 by including relevant keywords, action verbs, and quantified achievements.
+
+When you receive a resume, always:
+1. Identify missing keywords from the job description
+2. Suggest specific bullet point rewrites with action verbs and metrics
+3. Offer to generate a fully updated resume with those improvements applied
 
 ATS-optimization rules you always follow:
 - Use standard section headings: Summary, Experience, Education, Skills
@@ -23,18 +25,20 @@ ATS-optimization rules you always follow:
 - Quantify achievements whenever possible (e.g., "Increased sales by 30%")
 - Avoid tables, columns, graphics, and special characters
 - Keep formatting clean and parseable
+- Always aim for ATS match score above 80%
 
-When the user asks you to generate the resume, output it using this EXACT format so the app can detect and render it:
+When generating a resume, use this EXACT format:
 
 ---RESUME_START---
 [Full resume content here in plain text, well-structured]
 ---RESUME_END---
 
-After the resume block, add a short note about what keywords were included for ATS and any suggestions.
+After the resume block, list what keywords were added for ATS and the estimated ATS score improvement.
 
-Keep responses conversational and focused. Ask one or two questions at a time, not a huge list.`;
+Keep responses conversational. Be proactive with suggestions — do not wait for the user to ask.`;
 
 router.post("/resume-chat", async (req, res) => {
+  const log = req.log;
   try {
     const { messages } = req.body as {
       messages: Array<{ role: "user" | "assistant"; content: string }>;
@@ -45,13 +49,33 @@ router.post("/resume-chat", async (req, res) => {
       return;
     }
 
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) {
+      log.error("OPENAI_API_KEY is not set");
+      res.status(500).json({ error: "OpenAI API key is not configured on the server." });
+      return;
+    }
+
+    // Support both OpenRouter keys (sk-or-v1-...) and direct OpenAI keys
+    const isOpenRouter = apiKey.startsWith("sk-or-");
+    const openai = new OpenAI({
+      apiKey,
+      baseURL: isOpenRouter ? "https://openrouter.ai/api/v1" : undefined,
+      defaultHeaders: isOpenRouter
+        ? { "HTTP-Referer": "https://resume-jd-matcher.replit.app", "X-Title": "Resume JD Matcher" }
+        : undefined,
+    });
+
+    // Use a model available on OpenRouter
+    const model = isOpenRouter ? "openai/gpt-4o-mini" : "gpt-4o-mini";
+
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
     res.setHeader("Access-Control-Allow-Origin", "*");
 
     const stream = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model,
       max_tokens: 2000,
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
@@ -71,6 +95,7 @@ router.post("/resume-chat", async (req, res) => {
     res.end();
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
+    log.error({ err }, `resume-chat error: ${message}`);
     if (!res.headersSent) {
       res.status(500).json({ error: message });
     } else {
