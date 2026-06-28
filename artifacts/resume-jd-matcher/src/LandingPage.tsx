@@ -26,6 +26,16 @@ const features = [
     description:
       "Everything runs inside your browser. No data is ever sent to a server, so your resume stays completely private.",
   },
+  {
+    title: "Multi-Job Comparison",
+    description:
+      "Run analyses against multiple job descriptions and use the history table to compare your scores side by side — find the roles where you are the strongest candidate.",
+  },
+  {
+    title: "Instant Results",
+    description:
+      "No waiting, no loading spinners. Your match score and full keyword breakdown appear the moment you click Analyze.",
+  },
 ];
 
 const steps = [
