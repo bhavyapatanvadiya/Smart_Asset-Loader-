@@ -74,9 +74,6 @@ export default function LandingPage() {
       {/* Hero */}
       <section style={{ background: "linear-gradient(135deg, #1e40af 0%, #2563eb 60%, #3b82f6 100%)", color: "#ffffff", padding: "80px 24px 90px", textAlign: "center" }}>
         <div style={{ maxWidth: 680, margin: "0 auto" }}>
-          <div style={{ display: "inline-block", background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.25)", borderRadius: 999, padding: "5px 16px", fontSize: 13, fontWeight: 600, marginBottom: 24, letterSpacing: "0.3px" }}>
-            Free — No account required — Works offline
-          </div>
           <h1 style={{ margin: "0 0 20px", fontSize: "clamp(32px, 5vw, 52px)", fontWeight: 800, lineHeight: 1.15, letterSpacing: "-0.5px" }}>
             Get More Interviews by Matching Your Resume to Every Job
           </h1>
