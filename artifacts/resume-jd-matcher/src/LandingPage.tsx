@@ -26,11 +26,6 @@ const features = [
     description:
       "Everything runs inside your browser. No data is ever sent to a server, so your resume stays completely private.",
   },
-  {
-    title: "Works Offline",
-    description:
-      "No internet connection required after the first load. Analyze resumes anywhere, anytime.",
-  },
 ];
 
 const steps = [
