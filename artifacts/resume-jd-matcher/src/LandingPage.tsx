@@ -41,6 +41,11 @@ const features = [
     description:
       "Missing keywords are displayed as tags you can directly reference when rewriting your resume bullet points for a better fit.",
   },
+  {
+    title: "Role Tailoring Made Easy",
+    description:
+      "Customize your resume for every application without starting from scratch — identify the gaps, fill them in, and apply with confidence.",
+  },
 ];
 
 const steps = [
