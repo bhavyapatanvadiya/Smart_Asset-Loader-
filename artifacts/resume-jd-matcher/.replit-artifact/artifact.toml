@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Resume-JD Matcher"
+version = "1.0.0"
+id = "artifacts/resume-jd-matcher"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18734
+
+[services.development]
+run = "pnpm --filter @workspace/resume-jd-matcher run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/resume-jd-matcher", "run", "build" ]
+publicDir = "artifacts/resume-jd-matcher/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18734"
+BASE_PATH = "/"
