@@ -36,6 +36,11 @@ const features = [
     description:
       "No waiting, no loading spinners. Your match score and full keyword breakdown appear the moment you click Analyze.",
   },
+  {
+    title: "Resume-Friendly Suggestions",
+    description:
+      "Missing keywords are displayed as tags you can directly reference when rewriting your resume bullet points for a better fit.",
+  },
 ];
 
 const steps = [
