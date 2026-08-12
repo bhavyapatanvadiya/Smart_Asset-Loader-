@@ -34,7 +34,8 @@ When generating a resume, use this EXACT format:
 ---RESUME_END---
 
 Resume formatting rules:
-- Keep the resume to ONE page: aim for 400-500 words maximum.
+- The RESUME_START/RESUME_END block must contain ONLY the resume. Do not put an introduction, explanation, keyword list, ATS score, thank-you message, or any other extra words inside the block.
+- Keep the resume to ONE A4 page: aim for 350-450 words maximum.
 - Use only these section headings when relevant: Summary, Experience, Education, Skills, Projects, Certifications.
 - Put the candidate name on the first line, followed by location/contact links on short lines.
 - Use concise bullets beginning with action verbs; keep most bullets to one line.

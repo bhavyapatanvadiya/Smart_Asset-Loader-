@@ -70,11 +70,13 @@ const RESUME_SECTIONS = new Set([
 function cleanResumeLine(line: string): { text: string; emphasized: boolean } {
   const emphasized = /\*\*[^*]+\*\*/.test(line);
   const text = line
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1")
     .replace(/^#{1,6}\s*/, "")
     .replace(/^[-•●▪]\s*/, "")
     .replace(/^\d+[.)]\s*/, "")
     .replace(/\*\*/g, "")
     .replace(/`/g, "")
+    .replace(/\bmailto:/gi, "")
     .replace(/\s+/g, " ")
     .trim();
   return { text, emphasized };
@@ -152,10 +154,14 @@ function formatResumeForPrint(resumeText: string): string {
     .filter((line) => line.trim() && !/^---+$/.test(line.trim()))
     .map((line) => cleanResumeLine(line).text)
     .filter(Boolean);
-  const bodyLines = firstSectionIndex === -1 ? [] : lines.slice(firstSectionIndex);
+  const bodyLines = firstSectionIndex === -1 ? lines.slice(1) : lines.slice(firstSectionIndex);
+  while (headerLines.length > 1 && /^(resume|curriculum vitae)$/i.test(headerLines[0])) {
+    headerLines.shift();
+  }
   const name = headerLines.shift() ?? "Resume";
   const contactLines = headerLines
-    .filter((line) => !/^resume$/i.test(line))
+    .flatMap((line) => line.split("|").map((part) => part.trim()))
+    .filter((line) => line && !/^(resume|curriculum vitae)$/i.test(line))
     .map((line) => escapeHtml(line))
     .join(" <span class=\"contact-separator\">|</span> ");
 
@@ -180,46 +186,46 @@ function downloadPDF(resumeText: string) {
   <meta charset="UTF-8">
   <title>Resume</title>
   <style>
-    @page { size: Letter; margin: 0; }
+    @page { size: A4; margin: 0; }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; background: #fff; }
     body { font-family: Arial, Helvetica, sans-serif; color: #111827; }
     .resume-page {
-      width: 8.5in;
-      height: 11in;
-      max-height: 11in;
+      width: 210mm;
+      height: 297mm;
+      max-height: 297mm;
       overflow: hidden;
-      padding: 0.42in 0.55in 0.36in;
+      padding: 15mm 16mm 12mm;
       margin: 0 auto;
-      font-size: 9.2pt;
-      line-height: 1.22;
+      font-size: 9.4pt;
+      line-height: 1.2;
     }
     .resume-header {
       text-align: center;
       border-bottom: 1.5px solid #1f2937;
       padding-bottom: 8px;
-      margin-bottom: 10px;
+      margin-bottom: 9px;
     }
     .resume-header h1 {
       margin: 0 0 5px;
-      font-size: 19pt;
+      font-size: 20pt;
       line-height: 1.05;
       letter-spacing: 0.2px;
       color: #111827;
     }
     .contact {
-      font-size: 8.3pt;
-      line-height: 1.35;
+      font-size: 8.4pt;
+      line-height: 1.3;
       color: #374151;
       overflow-wrap: anywhere;
     }
     .contact-separator { color: #9ca3af; padding: 0 3px; }
-    section { margin: 0 0 8px; break-inside: avoid; }
+    section { margin: 0 0 7px; break-inside: avoid; }
     section h2 {
       margin: 0 0 4px;
       padding-bottom: 2px;
       border-bottom: 1px solid #9ca3af;
-      font-size: 10.2pt;
+      font-size: 10.4pt;
       line-height: 1.1;
       text-transform: uppercase;
       letter-spacing: 0.65px;
@@ -228,7 +234,7 @@ function downloadPDF(resumeText: string) {
     p { margin: 0 0 3px; }
     ul { margin: 1px 0 5px 15px; padding: 0; }
     li { margin: 0 0 2px; padding-left: 2px; }
-    .resume-subheading { font-weight: 700; margin: 3px 0 1px; }
+    .resume-subheading { font-weight: 700; margin: 4px 0 1px; }
     .resume-meta { color: #4b5563; font-style: italic; margin: 0 0 2px; }
     strong { font-weight: 700; }
     @media print {
