@@ -40,20 +40,203 @@ function extractResume(text: string): { before: string; resume: string; after: s
   };
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+const RESUME_SECTIONS = new Set([
+  "summary",
+  "professional summary",
+  "experience",
+  "work experience",
+  "professional experience",
+  "education",
+  "skills",
+  "technical skills",
+  "projects",
+  "certifications",
+  "certificates",
+  "awards",
+  "achievements",
+  "volunteer experience",
+  "publications",
+]);
+
+function cleanResumeLine(line: string): { text: string; emphasized: boolean } {
+  const emphasized = /\*\*[^*]+\*\*/.test(line);
+  const text = line
+    .replace(/^#{1,6}\s*/, "")
+    .replace(/^[-•●▪]\s*/, "")
+    .replace(/^\d+[.)]\s*/, "")
+    .replace(/\*\*/g, "")
+    .replace(/`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return { text, emphasized };
+}
+
+function sectionName(line: string): string | null {
+  const { text } = cleanResumeLine(line);
+  const normalized = text.replace(/:$/, "").trim().toLowerCase();
+  return RESUME_SECTIONS.has(normalized) ? normalized : null;
+}
+
+function renderResumeBody(lines: string[]): string {
+  let activeSection = "";
+  let listItems: string[] = [];
+  let html = "";
+
+  const flushList = () => {
+    if (listItems.length === 0) return;
+    html += `<ul>${listItems.map((item) => `<li>${item}</li>`).join("")}</ul>`;
+    listItems = [];
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || /^---+$/.test(trimmed)) {
+      flushList();
+      continue;
+    }
+
+    const nextSection = sectionName(trimmed);
+    if (nextSection) {
+      flushList();
+      if (activeSection) html += "</section>";
+      activeSection = nextSection;
+      const label = nextSection === "professional summary" ? "Summary" : nextSection;
+      html += `<section><h2>${escapeHtml(label.replace(/\b\w/g, (letter) => letter.toUpperCase()))}</h2>`;
+      continue;
+    }
+
+    const { text, emphasized } = cleanResumeLine(trimmed);
+    if (!text) continue;
+    const isBullet = /^[-•●▪]\s*/.test(trimmed) || /^\d+[.)]\s*/.test(trimmed);
+    if (isBullet) {
+      listItems.push(escapeHtml(text));
+      continue;
+    }
+
+    flushList();
+    const isDate = /\b(19|20)\d{2}\b/.test(text) || /\b(present|current)\b/i.test(text);
+    const isSkillLine = activeSection.includes("skill") && text.includes(":");
+    const isSubheading = emphasized || isDate || isSkillLine;
+    const content = isSkillLine
+      ? text.replace(/^([^:]+):/, (_, label: string) => `<strong>${escapeHtml(label)}</strong>:`)
+      : escapeHtml(text);
+
+    if (isSubheading) {
+      html += `<div class="${isDate ? "resume-meta" : "resume-subheading"}">${content}</div>`;
+    } else {
+      html += `<p>${content}</p>`;
+    }
+  }
+
+  flushList();
+  if (activeSection) html += "</section>";
+  return html;
+}
+
+function formatResumeForPrint(resumeText: string): string {
+  const lines = resumeText
+    .replace(/\r/g, "")
+    .split("\n")
+    .map((line) => line.trimEnd());
+  const firstSectionIndex = lines.findIndex((line) => Boolean(sectionName(line)));
+  const headerLines = (firstSectionIndex === -1 ? lines : lines.slice(0, firstSectionIndex))
+    .filter((line) => line.trim() && !/^---+$/.test(line.trim()))
+    .map((line) => cleanResumeLine(line).text)
+    .filter(Boolean);
+  const bodyLines = firstSectionIndex === -1 ? [] : lines.slice(firstSectionIndex);
+  const name = headerLines.shift() ?? "Resume";
+  const contactLines = headerLines
+    .filter((line) => !/^resume$/i.test(line))
+    .map((line) => escapeHtml(line))
+    .join(" <span class=\"contact-separator\">|</span> ");
+
+  return `
+    <main class="resume-page">
+      <header class="resume-header">
+        <h1>${escapeHtml(name)}</h1>
+        ${contactLines ? `<div class="contact">${contactLines}</div>` : ""}
+      </header>
+      <div class="resume-content">${renderResumeBody(bodyLines)}</div>
+    </main>
+  `;
+}
+
 function downloadPDF(resumeText: string) {
   const printWindow = window.open("", "_blank");
   if (!printWindow) return;
+  const formattedResume = formatResumeForPrint(resumeText);
   const html = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="UTF-8">
   <title>Resume</title>
   <style>
-    @page { margin: 18mm 20mm; }
-    body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; line-height: 1.5; color: #111; max-width: 750px; margin: 0 auto; white-space: pre-wrap; }
+    @page { size: Letter; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: #fff; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #111827; }
+    .resume-page {
+      width: 8.5in;
+      height: 11in;
+      max-height: 11in;
+      overflow: hidden;
+      padding: 0.42in 0.55in 0.36in;
+      margin: 0 auto;
+      font-size: 9.2pt;
+      line-height: 1.22;
+    }
+    .resume-header {
+      text-align: center;
+      border-bottom: 1.5px solid #1f2937;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+    }
+    .resume-header h1 {
+      margin: 0 0 5px;
+      font-size: 19pt;
+      line-height: 1.05;
+      letter-spacing: 0.2px;
+      color: #111827;
+    }
+    .contact {
+      font-size: 8.3pt;
+      line-height: 1.35;
+      color: #374151;
+      overflow-wrap: anywhere;
+    }
+    .contact-separator { color: #9ca3af; padding: 0 3px; }
+    section { margin: 0 0 8px; break-inside: avoid; }
+    section h2 {
+      margin: 0 0 4px;
+      padding-bottom: 2px;
+      border-bottom: 1px solid #9ca3af;
+      font-size: 10.2pt;
+      line-height: 1.1;
+      text-transform: uppercase;
+      letter-spacing: 0.65px;
+      color: #111827;
+    }
+    p { margin: 0 0 3px; }
+    ul { margin: 1px 0 5px 15px; padding: 0; }
+    li { margin: 0 0 2px; padding-left: 2px; }
+    .resume-subheading { font-weight: 700; margin: 3px 0 1px; }
+    .resume-meta { color: #4b5563; font-style: italic; margin: 0 0 2px; }
+    strong { font-weight: 700; }
+    @media print {
+      .resume-page { margin: 0; }
+    }
   </style>
 </head>
-<body>${resumeText.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</body>
+<body>${formattedResume}</body>
 </html>`;
   printWindow.document.write(html);
   printWindow.document.close();

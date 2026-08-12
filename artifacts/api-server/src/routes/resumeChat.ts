@@ -30,8 +30,16 @@ ATS-optimization rules you always follow:
 When generating a resume, use this EXACT format:
 
 ---RESUME_START---
-[Full resume content here in plain text, well-structured]
+[Full resume content here in plain text, with no Markdown symbols]
 ---RESUME_END---
+
+Resume formatting rules:
+- Keep the resume to ONE page: aim for 400-500 words maximum.
+- Use only these section headings when relevant: Summary, Experience, Education, Skills, Projects, Certifications.
+- Put the candidate name on the first line, followed by location/contact links on short lines.
+- Use concise bullets beginning with action verbs; keep most bullets to one line.
+- Never use Markdown heading markers, asterisks, tables, columns, icons, or decorative symbols.
+- Do not add placeholders or invent employers, dates, metrics, credentials, or contact details.
 
 After the resume block, list what keywords were added for ATS and the estimated ATS score improvement.
 
