@@ -44,7 +44,18 @@ router.post("/resume-chat", async (req, res) => {
       messages: Array<{ role: "user" | "assistant"; content: string }>;
     };
 
-    if (!messages || !Array.isArray(messages)) {
+    if (
+      !messages ||
+      !Array.isArray(messages) ||
+      messages.length === 0 ||
+      messages.some(
+        (message) =>
+          !message ||
+          (message.role !== "user" && message.role !== "assistant") ||
+          typeof message.content !== "string" ||
+          !message.content.trim(),
+      )
+    ) {
       res.status(400).json({ error: "messages array is required" });
       return;
     }
@@ -79,7 +90,8 @@ router.post("/resume-chat", async (req, res) => {
       max_tokens: 2000,
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
-        ...messages,
+        // Keep the request within the model context window as the chat grows.
+        ...messages.slice(-12),
       ],
       stream: true,
     });

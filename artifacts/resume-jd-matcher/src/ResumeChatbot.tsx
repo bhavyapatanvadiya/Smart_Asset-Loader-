@@ -77,6 +77,7 @@ export default function ResumeChatbot({
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const sentContextRef = useRef(false);
+  const contextTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Auto-send context message when opened from analyzer
   useEffect(() => {
@@ -84,10 +85,13 @@ export default function ResumeChatbot({
       sentContextRef.current = true;
       const contextMsg = buildContextMessage(initialContext);
       // Small delay so the welcome message renders first
-      setTimeout(() => {
+      contextTimerRef.current = setTimeout(() => {
         sendMessageText(contextMsg, [{ role: "assistant", content: WELCOME }]);
       }, 300);
     }
+    return () => {
+      if (contextTimerRef.current) clearTimeout(contextTimerRef.current);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialContext]);
 
@@ -118,33 +122,50 @@ export default function ResumeChatbot({
         throw new Error(errData.error || "Request failed");
       }
 
-      const reader = response.body?.getReader();
-      const decoder = new TextDecoder();
-      if (!reader) throw new Error("No response body");
+       const reader = response.body?.getReader();
+       const decoder = new TextDecoder();
+       if (!reader) throw new Error("No response body");
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const chunk = decoder.decode(value);
-        const lines = chunk.split("\n");
-        for (const line of lines) {
-          if (line.startsWith("data: ")) {
-            const data = line.slice(6);
-            if (data === "[DONE]") break;
-            try {
-              const parsed = JSON.parse(data);
-              if (parsed.content) {
-                assistantContent += parsed.content;
-                setMessages([...newMessages, { role: "assistant", content: assistantContent }]);
-              }
-              if (parsed.error) throw new Error(parsed.error);
-            } catch (parseErr) {
-              if (parseErr instanceof SyntaxError) continue;
-              throw parseErr;
-            }
-          }
-        }
-      }
+       // SSE events can be split across network chunks, so keep an incomplete
+       // line until the next read instead of treating it as malformed JSON.
+       let buffer = "";
+       let streamFinished = false;
+       while (!streamFinished) {
+         const { done, value } = await reader.read();
+         buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
+         const lines = buffer.split("\n");
+         buffer = lines.pop() ?? "";
+
+         for (const line of lines) {
+           if (!line.startsWith("data: ")) continue;
+           const data = line.slice(6).trim();
+           if (data === "[DONE]") {
+             streamFinished = true;
+             break;
+           }
+           const parsed = JSON.parse(data) as { content?: string; error?: string };
+           if (parsed.error) throw new Error(parsed.error);
+           if (parsed.content) {
+             assistantContent += parsed.content;
+             setMessages([...newMessages, { role: "assistant", content: assistantContent }]);
+           }
+         }
+         if (done) break;
+       }
+
+       // Process a final unterminated event if the stream closed without a
+       // trailing newline.
+       if (!streamFinished && buffer.startsWith("data: ")) {
+         const data = buffer.slice(6).trim();
+         if (data && data !== "[DONE]") {
+           const parsed = JSON.parse(data) as { content?: string; error?: string };
+           if (parsed.error) throw new Error(parsed.error);
+           if (parsed.content) {
+             assistantContent += parsed.content;
+             setMessages([...newMessages, { role: "assistant", content: assistantContent }]);
+           }
+         }
+       }
 
       const extracted = extractResume(assistantContent);
       if (extracted) setGeneratedResume(extracted.resume);
