@@ -89,8 +89,10 @@ router.post("/resume-chat", async (req, res) => {
         : undefined,
     });
 
-    // Use a model available on OpenRouter
-    const model = isOpenRouter ? "openai/gpt-4o-mini" : "gpt-4o-mini";
+    // Use a free model on OpenRouter by default (override via OPENROUTER_MODEL)
+    const model = isOpenRouter
+      ? (process.env.OPENROUTER_MODEL ?? "openrouter/free")
+      : "gpt-4o-mini";
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
